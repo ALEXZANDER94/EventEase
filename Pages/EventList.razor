@@ -1,0 +1,41 @@
+@page "/events"
+@inject EventService EventService
+
+<PageTitle>Events</PageTitle>
+
+<h1>Upcoming Events</h1>
+<p class="text-muted">Browse events, view details, or register.</p>
+
+<div class="mb-3">
+    <input class="form-control" placeholder="Search by name or location..."
+           @bind="searchText" @bind:event="oninput" />
+</div>
+
+@if (!FilteredEvents.Any())
+{
+    <p class="text-muted">No events match "@searchText".</p>
+}
+else
+{
+    <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-4">
+        @foreach (var evt in FilteredEvents)
+        {
+            <div class="col" @key="evt.Id">
+                <EventCard EventName="@evt.Name" EventDate="@evt.Date" EventLocation="@evt.Location">
+                    <NavLink class="btn btn-outline-primary btn-sm" href="@($"events/{evt.Id}")">Details</NavLink>
+                    <NavLink class="btn btn-primary btn-sm ms-2" href="@($"register/{evt.Id}")">Register</NavLink>
+                </EventCard>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private string searchText = string.Empty;
+
+    private IEnumerable<EventItem> FilteredEvents =>
+        EventService.GetEvents().Where(e =>
+            string.IsNullOrWhiteSpace(searchText) ||
+            e.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+            e.Location.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+}

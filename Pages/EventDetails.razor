@@ -1,0 +1,66 @@
+@page "/events/{Id:int}"
+@inject EventService EventService
+
+<PageTitle>@(evt?.Name ?? "Event not found")</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><NavLink href="events">Events</NavLink></li>
+        <li class="breadcrumb-item active" aria-current="page">Details</li>
+    </ol>
+</nav>
+
+@if (evt is null)
+{
+    <h1>Event not found</h1>
+    <p>No event exists with ID @Id.</p>
+    <NavLink class="btn btn-secondary" href="events">Back to events</NavLink>
+}
+else
+{
+    <h1>@evt.Name</h1>
+    <p class="text-muted">@evt.Description</p>
+    <p><strong>Registered attendees:</strong> @EventService.GetRegistrationCount(evt.Id)</p>
+
+    <div class="form-check form-switch mb-3">
+        <input class="form-check-input" type="checkbox" id="editToggle" @bind="isEditing" />
+        <label class="form-check-label" for="editToggle">Edit event details</label>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-md-6">
+            <h5>@(isEditing ? "Edit" : "Event Card")</h5>
+            @* Two-way binding: edits made inside the card flow back into evt. *@
+            <EventCard @bind-EventName="evt.Name"
+                       @bind-EventDate="evt.Date"
+                       @bind-EventLocation="evt.Location"
+                       IsEditable="isEditing" />
+        </div>
+
+        @if (isEditing)
+        {
+            <div class="col-md-6">
+                <h5>Live Preview</h5>
+                @* Read-only card bound to the same object; updates as you type. *@
+                <EventCard EventName="@evt.Name" EventDate="@evt.Date" EventLocation="@evt.Location" />
+            </div>
+        }
+    </div>
+
+    <div class="mt-4">
+        <NavLink class="btn btn-secondary" href="events">Back to events</NavLink>
+        <NavLink class="btn btn-primary ms-2" href="@($"register/{evt.Id}")">Register for this event</NavLink>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private EventItem? evt;
+    private bool isEditing;
+
+    protected override void OnParametersSet()
+    {
+        evt = EventService.GetEvent(Id);
+    }
+}

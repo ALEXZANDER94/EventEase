@@ -1,0 +1,127 @@
+@page "/register"
+@page "/register/{EventId:int}"
+@inject EventService EventService
+@inject NavigationManager Navigation
+
+<PageTitle>Register</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><NavLink href="events">Events</NavLink></li>
+        @if (SelectedEvent is not null)
+        {
+            <li class="breadcrumb-item"><NavLink href="@($"events/{SelectedEvent.Id}")">@SelectedEvent.Name</NavLink></li>
+        }
+        <li class="breadcrumb-item active" aria-current="page">Register</li>
+    </ol>
+</nav>
+
+<h1>Event Registration</h1>
+
+@if (submitted && confirmedEvent is not null)
+{
+    <div class="alert alert-success">
+        <h5 class="alert-heading">You're registered!</h5>
+        <p class="mb-0">
+            @confirmation.FullName, we've reserved @confirmation.Attendees
+            spot@(confirmation.Attendees == 1 ? "" : "s") for <strong>@confirmedEvent.Name</strong>
+            on @confirmedEvent.Date.ToString("MMMM d, yyyy") in @confirmedEvent.Location.
+            A confirmation will be sent to @confirmation.Email.
+        </p>
+    </div>
+    <NavLink class="btn btn-secondary" href="events">Back to events</NavLink>
+    <button class="btn btn-outline-primary ms-2" @onclick="Reset">Register someone else</button>
+}
+else
+{
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <EditForm Model="registration" OnValidSubmit="HandleValidSubmit" FormName="registration">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="mb-3">
+                    <label class="form-label" for="event">Event</label>
+                    <InputSelect id="event" class="form-select" @bind-Value="registration.EventId">
+                        <option value="0">-- Select an event --</option>
+                        @foreach (var e in EventService.GetEvents())
+                        {
+                            <option value="@e.Id">@e.Name (@e.Date.ToString("MMM d, yyyy"))</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="() => registration.EventId" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="fullName">Full Name</label>
+                    <InputText id="fullName" class="form-control" @bind-Value="registration.FullName" />
+                    <ValidationMessage For="() => registration.FullName" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="email">Email</label>
+                    <InputText id="email" type="email" class="form-control" @bind-Value="registration.Email" />
+                    <ValidationMessage For="() => registration.Email" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="attendees">Number of Attendees</label>
+                    <InputNumber id="attendees" class="form-control" @bind-Value="registration.Attendees" />
+                    <ValidationMessage For="() => registration.Attendees" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Register</button>
+                <NavLink class="btn btn-link" href="events">Cancel</NavLink>
+            </EditForm>
+        </div>
+
+        <div class="col-lg-5">
+            <h5>Selected Event</h5>
+            @if (SelectedEvent is not null)
+            {
+                <EventCard EventName="@SelectedEvent.Name"
+                           EventDate="@SelectedEvent.Date"
+                           EventLocation="@SelectedEvent.Location">
+                    <NavLink class="btn btn-outline-primary btn-sm" href="@($"events/{SelectedEvent.Id}")">View details</NavLink>
+                </EventCard>
+            }
+            else
+            {
+                <p class="text-muted">Choose an event to see its details here.</p>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int? EventId { get; set; }
+
+    private Registration registration = new();
+    private Registration confirmation = new();
+    private EventItem? confirmedEvent;
+    private bool submitted;
+
+    private EventItem? SelectedEvent => EventService.GetEvent(registration.EventId);
+
+    protected override void OnParametersSet()
+    {
+        if (EventId is int id && EventService.GetEvent(id) is not null)
+        {
+            registration.EventId = id;
+        }
+    }
+
+    private void HandleValidSubmit()
+    {
+        EventService.Register(registration);
+        confirmation = registration;
+        confirmedEvent = SelectedEvent;
+        submitted = true;
+    }
+
+    private void Reset()
+    {
+        registration = new Registration { EventId = confirmedEvent?.Id ?? 0 };
+        submitted = false;
+    }
+}

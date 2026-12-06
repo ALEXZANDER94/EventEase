@@ -1,0 +1,18 @@
+## Build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+publish/
+
+## IDE / user-specific
+.vs/
+*.user
+*.suo
+*.rsuser
+.idea/
+
+## Logs / misc
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,90 @@
+@*
+    EventCard displays an event's name, date and location.
+
+    Each value is a two-way bindable parameter (Value + ValueChanged pair), so a
+    parent can write:
+        <EventCard @bind-EventName="evt.Name"
+                   @bind-EventDate="evt.Date"
+                   @bind-EventLocation="evt.Location"
+                   IsEditable="true" />
+    When IsEditable is true the card shows inputs; typing in them pushes the new
+    value back to the parent immediately, and every other view bound to the same
+    data updates live.
+*@
+
+<div class="card event-card h-100 shadow-sm">
+    <div class="card-body">
+        @if (IsEditable)
+        {
+            <div class="mb-2">
+                <label class="form-label small text-muted" for="@($"name-{_uid}")">Event Name</label>
+                <input id="@($"name-{_uid}")" class="form-control"
+                       @bind:get="EventName" @bind:set="SetNameAsync" @bind:event="oninput" />
+            </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted" for="@($"date-{_uid}")">Event Date</label>
+                <input id="@($"date-{_uid}")" type="date" class="form-control"
+                       @bind:get="EventDate" @bind:set="SetDateAsync" />
+            </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted" for="@($"location-{_uid}")">Event Location</label>
+                <input id="@($"location-{_uid}")" class="form-control"
+                       @bind:get="EventLocation" @bind:set="SetLocationAsync" @bind:event="oninput" />
+            </div>
+        }
+        else
+        {
+            <h5 class="card-title">@(string.IsNullOrWhiteSpace(EventName) ? "Untitled event" : EventName)</h5>
+            <p class="card-text mb-1">
+                <strong>Date:</strong> @EventDate.ToString("dddd, MMMM d, yyyy")
+            </p>
+            <p class="card-text">
+                <strong>Location:</strong> @(string.IsNullOrWhiteSpace(EventLocation) ? "TBD" : EventLocation)
+            </p>
+        }
+    </div>
+
+    @if (ChildContent is not null)
+    {
+        <div class="card-footer bg-transparent border-top-0">
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+    private readonly string _uid = Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter] public string EventName { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> EventNameChanged { get; set; }
+
+    [Parameter] public DateTime EventDate { get; set; } = DateTime.Today;
+    [Parameter] public EventCallback<DateTime> EventDateChanged { get; set; }
+
+    [Parameter] public string EventLocation { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> EventLocationChanged { get; set; }
+
+    /// <summary>Show input fields instead of read-only text.</summary>
+    [Parameter] public bool IsEditable { get; set; }
+
+    /// <summary>Optional footer content, e.g. navigation buttons.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private async Task SetNameAsync(string value)
+    {
+        EventName = value;
+        await EventNameChanged.InvokeAsync(value);
+    }
+
+    private async Task SetDateAsync(DateTime value)
+    {
+        EventDate = value;
+        await EventDateChanged.InvokeAsync(value);
+    }
+
+    private async Task SetLocationAsync(string value)
+    {
+        EventLocation = value;
+        await EventLocationChanged.InvokeAsync(value);
+    }
+}
