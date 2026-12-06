@@ -6,11 +6,36 @@
 
     <main>
         <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+            <SessionStatus />
         </div>
 
         <article class="content px-4">
-            @Body
+            @*
+                If a page throws while rendering, only the page area is replaced with
+                a friendly message: the menu keeps working and the user can retry.
+            *@
+            <ErrorBoundary @ref="errorBoundary">
+                <ChildContent>
+                    @Body
+                </ChildContent>
+                <ErrorContent Context="ex">
+                    <div class="alert alert-danger" role="alert">
+                        <h4 class="alert-heading">Something went wrong</h4>
+                        <p>We couldn't display this page. Your registrations and session are safe.</p>
+                        <button class="btn btn-outline-danger btn-sm" @onclick="Recover">Try again</button>
+                        <NavLink class="btn btn-link btn-sm" href="events">Go to events</NavLink>
+                    </div>
+                </ErrorContent>
+            </ErrorBoundary>
         </article>
     </main>
 </div>
+
+@code {
+    private ErrorBoundary? errorBoundary;
+
+    // Clear any error when the user navigates to another page.
+    protected override void OnParametersSet() => errorBoundary?.Recover();
+
+    private void Recover() => errorBoundary?.Recover();
+}

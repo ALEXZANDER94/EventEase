@@ -1,0 +1,13 @@
+.attendee-list {
+    max-height: 420px;
+    overflow-y: auto;
+}
+
+/* Fixed row height keeps Virtualize's ItemSize accurate, so scrolling stays smooth. */
+.attendee-row {
+    height: 58px;
+}
+
+tr[role="button"] {
+    cursor: pointer;
+}

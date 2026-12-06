@@ -1,0 +1,126 @@
+@page "/session"
+@implements IDisposable
+@inject UserSessionService SessionService
+@inject EventService EventService
+
+<PageTitle>My Session</PageTitle>
+
+<h1>My Session</h1>
+<p class="text-muted">EventEase remembers you while this browser tab is open, even if you reload the page.</p>
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">Session details</h5>
+                <dl class="row mb-0">
+                    <dt class="col-sm-5">User</dt>
+                    <dd class="col-sm-7">@(SessionService.Session.UserName ?? "Guest")</dd>
+
+                    <dt class="col-sm-5">Email</dt>
+                    <dd class="col-sm-7">@(SessionService.Session.Email ?? "-")</dd>
+
+                    <dt class="col-sm-5">Started</dt>
+                    <dd class="col-sm-7">@SessionService.Session.StartedAt.ToString("MMM d, h:mm tt")</dd>
+
+                    <dt class="col-sm-5">Duration</dt>
+                    <dd class="col-sm-7">@FormatDuration(DateTime.Now - SessionService.Session.StartedAt)</dd>
+
+                    <dt class="col-sm-5">Page views</dt>
+                    <dd class="col-sm-7">@SessionService.Session.PageViews</dd>
+
+                    <dt class="col-sm-5">Session ID</dt>
+                    <dd class="col-sm-7"><code>@SessionService.Session.SessionId.ToString()[..8]</code></dd>
+                </dl>
+                <button class="btn btn-outline-danger btn-sm mt-3" @onclick="SessionService.ResetAsync">End session</button>
+            </div>
+        </div>
+
+        <h5 class="mt-4">Recently visited</h5>
+        <ul class="list-group">
+            @foreach (var visit in SessionService.Session.RecentPages)
+            {
+                <li class="list-group-item d-flex justify-content-between">
+                    <NavLink href="@visit.Path.TrimStart('/')">@visit.Path</NavLink>
+                    <small class="text-muted">@visit.VisitedAt.ToString("h:mm:ss tt")</small>
+                </li>
+            }
+        </ul>
+    </div>
+
+    <div class="col-lg-7">
+        <h5>My registrations</h5>
+        @if (!myRegistrations.Any())
+        {
+            <p class="text-muted">You haven't registered for anything this session.</p>
+            <NavLink class="btn btn-primary" href="events">Browse events</NavLink>
+        }
+        else
+        {
+            <div class="list-group">
+                @foreach (var (reg, evt) in myRegistrations)
+                {
+                    <div class="list-group-item" @key="reg.Id">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <NavLink href="@($"events/{evt.Id}")"><strong>@evt.Name</strong></NavLink>
+                                <div class="small text-muted">
+                                    @evt.Date.ToString("MMM d, yyyy") · @evt.Location ·
+                                    @reg.Attendees attendee@(reg.Attendees == 1 ? "" : "s") · registered as @reg.FullName
+                                </div>
+                            </div>
+                            @if (reg.CheckedIn)
+                            {
+                                <span class="badge bg-success">Checked in</span>
+                            }
+                            else if (!evt.IsPast)
+                            {
+                                <button class="btn btn-outline-danger btn-sm" @onclick="() => CancelAsync(reg.Id)">Cancel</button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<(Registration Reg, EventItem Evt)> myRegistrations = [];
+
+    protected override void OnInitialized()
+    {
+        Load();
+        SessionService.OnChange += HandleChange;
+        EventService.OnChange += HandleChange;
+    }
+
+    private void Load()
+    {
+        // Registrations can disappear (cancelled, demo data reset), so skip any we can't find.
+        myRegistrations = SessionService.Session.RegistrationIds
+            .Select(EventService.GetRegistration)
+            .Where(r => r is not null)
+            .Select(r => (r!, EventService.GetEvent(r!.EventId)))
+            .Where(x => x.Item2 is not null)
+            .Select(x => (x.Item1, x.Item2!))
+            .ToList();
+    }
+
+    private async Task CancelAsync(Guid id)
+    {
+        await EventService.CancelRegistrationAsync(id);
+        await SessionService.RemoveRegistrationAsync(id);
+    }
+
+    private void HandleChange() => InvokeAsync(() => { Load(); StateHasChanged(); });
+
+    private static string FormatDuration(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes}m" : $"{t.Minutes}m {t.Seconds}s";
+
+    public void Dispose()
+    {
+        SessionService.OnChange -= HandleChange;
+        EventService.OnChange -= HandleChange;
+    }
+}

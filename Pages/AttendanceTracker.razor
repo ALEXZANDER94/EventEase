@@ -1,0 +1,258 @@
+@page "/attendance"
+@page "/attendance/{EventId:int}"
+@implements IDisposable
+@inject EventService EventService
+@inject NavigationManager Navigation
+
+<PageTitle>Attendance Tracker</PageTitle>
+
+<h1>Attendance Tracker</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <p class="text-muted">Track registrations against capacity and check attendees in as they arrive.</p>
+    <button class="btn btn-outline-secondary btn-sm" @onclick="EventService.ResetDemoDataAsync"
+            title="Restore the original mock registrations">Reset demo data</button>
+</div>
+
+@* Summary tiles *@
+<div class="row row-cols-2 row-cols-lg-4 g-3 mb-4">
+    <div class="col">
+        <div class="card text-center shadow-sm h-100"><div class="card-body">
+            <div class="display-6">@stats.Count</div><div class="text-muted small">Events</div>
+        </div></div>
+    </div>
+    <div class="col">
+        <div class="card text-center shadow-sm h-100"><div class="card-body">
+            <div class="display-6">@totalRegistered</div><div class="text-muted small">Registered attendees</div>
+        </div></div>
+    </div>
+    <div class="col">
+        <div class="card text-center shadow-sm h-100"><div class="card-body">
+            <div class="display-6">@totalCheckedIn</div><div class="text-muted small">Checked in</div>
+        </div></div>
+    </div>
+    <div class="col">
+        <div class="card text-center shadow-sm h-100"><div class="card-body">
+            <div class="display-6">@Percent(totalCheckedIn, totalRegistered)%</div><div class="text-muted small">Overall attendance</div>
+        </div></div>
+    </div>
+</div>
+
+@* Per-event participation *@
+<div class="table-responsive mb-4">
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th>Event</th>
+                <th>Date</th>
+                <th style="min-width: 200px">Registered / Capacity</th>
+                <th>Checked in</th>
+                <th>Attendance</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var s in stats)
+            {
+                <tr @key="s.Event.Id" class="@(s.Event.Id == selectedEvent?.Id ? "table-active" : null)"
+                    role="button" @onclick="() => SelectEvent(s.Event.Id)">
+                    <td>
+                        <strong>@s.Event.Name</strong>
+                        @if (s.Event.IsPast) { <span class="badge bg-secondary ms-1">Past</span> }
+                        else if (s.Registered >= s.Event.Capacity) { <span class="badge bg-danger ms-1">Full</span> }
+                    </td>
+                    <td>@s.Event.Date.ToString("MMM d, yyyy")</td>
+                    <td>
+                        <div class="progress" role="progressbar" aria-label="Capacity used"
+                             aria-valuenow="@s.Registered" aria-valuemin="0" aria-valuemax="@s.Event.Capacity">
+                            <div class="progress-bar @CapacityClass(s)" style="width: @Percent(s.Registered, s.Event.Capacity)%"></div>
+                        </div>
+                        <small class="text-muted">@s.Registered / @s.Event.Capacity</small>
+                    </td>
+                    <td>@s.CheckedIn</td>
+                    <td>@(s.Registered == 0 ? "-" : $"{Percent(s.CheckedIn, s.Registered)}%")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@* Attendee check-in for the selected event *@
+@if (selectedEvent is null)
+{
+    <p class="text-muted">Select an event above to manage check-ins.</p>
+}
+else
+{
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+        <h4 class="mb-0">@selectedEvent.Name: attendees</h4>
+        <div class="d-flex gap-2">
+            <NavLink class="btn btn-outline-secondary btn-sm" href="@($"events/{selectedEvent.Id}")">Event details</NavLink>
+            <button class="btn btn-outline-success btn-sm" @onclick="CheckInAllAsync"
+                    disabled="@(!attendees.Any(a => !a.CheckedIn))">Check in all</button>
+        </div>
+    </div>
+
+    <div class="row g-2 mb-2">
+        <div class="col-md-8">
+            <input class="form-control" placeholder="Search attendees by name or email..."
+                   @bind="searchText" @bind:event="oninput" @bind:after="OnSearchChanged" />
+        </div>
+        <div class="col-md-4">
+            <select class="form-select" @bind="filter" @bind:after="ApplyFilter">
+                <option value="all">All attendees</option>
+                <option value="in">Checked in</option>
+                <option value="out">Not checked in</option>
+            </select>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger py-2">@errorMessage</div>
+    }
+
+    @if (filteredAttendees.Count == 0)
+    {
+        <p class="text-muted">No attendees match.</p>
+    }
+    else
+    {
+        <p class="small text-muted mb-1">Showing @filteredAttendees.Count of @attendees.Count registrations</p>
+        @*
+            Virtualize renders only the rows in view, so the list stays fast even
+            with thousands of attendees.
+        *@
+        <div class="attendee-list border rounded">
+            <Virtualize Items="filteredAttendees" ItemSize="58" Context="a">
+                <div class="attendee-row d-flex justify-content-between align-items-center px-3 border-bottom" @key="a.Id">
+                    <div class="text-truncate">
+                        <strong>@a.FullName</strong>
+                        <span class="text-muted small ms-1">@a.Email · @a.Attendees seat@(a.Attendees == 1 ? "" : "s")</span>
+                        @if (a.CheckedIn && a.CheckedInAt is DateTime at)
+                        {
+                            <div class="small text-success">Checked in at @at.ToString("MMM d, h:mm tt")</div>
+                        }
+                    </div>
+                    <button class="btn btn-sm @(a.CheckedIn ? "btn-success" : "btn-outline-secondary")"
+                            @onclick="() => ToggleCheckInAsync(a)">
+                        @(a.CheckedIn ? "Checked in" : "Check in")
+                    </button>
+                </div>
+            </Virtualize>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int? EventId { get; set; }
+
+    private record EventStats(EventItem Event, int Registered, int CheckedIn);
+
+    private List<EventStats> stats = [];
+    private int totalRegistered;
+    private int totalCheckedIn;
+
+    private EventItem? selectedEvent;
+    private List<Registration> attendees = [];
+    private List<Registration> filteredAttendees = [];
+    private string searchText = string.Empty;
+    private string filter = "all";
+    private string? errorMessage;
+
+    private readonly Debouncer searchDebouncer = new(250);
+
+    protected override void OnInitialized() => EventService.OnChange += HandleDataChanged;
+
+    protected override void OnParametersSet()
+    {
+        selectedEvent = EventId is int id ? EventService.GetEvent(id) : null;
+        Refresh();
+    }
+
+    private void SelectEvent(int id) => Navigation.NavigateTo($"attendance/{id}");
+
+    /// <summary>Recomputes everything once per data change, not on every render.</summary>
+    private void Refresh()
+    {
+        stats = EventService.GetEvents()
+            .Select(e => new EventStats(e, EventService.GetRegistrationCount(e.Id), EventService.GetCheckedInCount(e.Id)))
+            .ToList();
+        totalRegistered = stats.Sum(s => s.Registered);
+        totalCheckedIn = stats.Sum(s => s.CheckedIn);
+
+        attendees = selectedEvent is null ? [] : EventService.GetRegistrations(selectedEvent.Id).ToList();
+        ApplyFilter();
+    }
+
+    private Task OnSearchChanged() => searchDebouncer.RunAsync(() => InvokeAsync(() =>
+    {
+        ApplyFilter();
+        StateHasChanged();
+    }));
+
+    private void ApplyFilter()
+    {
+        IEnumerable<Registration> query = attendees;
+
+        if (filter == "in") query = query.Where(a => a.CheckedIn);
+        else if (filter == "out") query = query.Where(a => !a.CheckedIn);
+
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            var term = searchText.Trim();
+            query = query.Where(a =>
+                a.FullName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                a.Email.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        filteredAttendees = query.ToList();
+    }
+
+    private async Task ToggleCheckInAsync(Registration a)
+    {
+        errorMessage = null;
+        try
+        {
+            await EventService.SetCheckedInAsync(a.Id, !a.CheckedIn);
+        }
+        catch (Exception)
+        {
+            errorMessage = $"Couldn't update check-in for {a.FullName}. Please try again.";
+        }
+    }
+
+    private async Task CheckInAllAsync()
+    {
+        errorMessage = null;
+        try
+        {
+            foreach (var a in attendees.Where(a => !a.CheckedIn).ToList())
+                await EventService.SetCheckedInAsync(a.Id, true);
+        }
+        catch (Exception)
+        {
+            errorMessage = "Some attendees couldn't be checked in. Please try again.";
+        }
+    }
+
+    private void HandleDataChanged() => InvokeAsync(() =>
+    {
+        Refresh();
+        StateHasChanged();
+    });
+
+    private static int Percent(int part, int whole) =>
+        whole <= 0 ? 0 : (int)Math.Round(100.0 * part / whole);
+
+    private static string CapacityClass(EventStats s) => Percent(s.Registered, s.Event.Capacity) switch
+    {
+        >= 90 => "bg-danger",
+        >= 70 => "bg-warning",
+        _ => "bg-success"
+    };
+
+    public void Dispose()
+    {
+        EventService.OnChange -= HandleDataChanged;
+        searchDebouncer.Dispose();
+    }
+}

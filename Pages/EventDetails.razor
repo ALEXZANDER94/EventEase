@@ -20,7 +20,11 @@ else
 {
     <h1>@evt.Name</h1>
     <p class="text-muted">@evt.Description</p>
-    <p><strong>Registered attendees:</strong> @EventService.GetRegistrationCount(evt.Id)</p>
+    <p>
+        <strong>Registered:</strong> @EventService.GetRegistrationCount(evt.Id) / @evt.Capacity
+        · <strong>Checked in:</strong> @EventService.GetCheckedInCount(evt.Id)
+        · <NavLink href="@($"attendance/{evt.Id}")">Open attendance tracker</NavLink>
+    </p>
 
     <div class="form-check form-switch mb-3">
         <input class="form-check-input" type="checkbox" id="editToggle" @bind="isEditing" />
@@ -49,7 +53,18 @@ else
 
     <div class="mt-4">
         <NavLink class="btn btn-secondary" href="events">Back to events</NavLink>
-        <NavLink class="btn btn-primary ms-2" href="@($"register/{evt.Id}")">Register for this event</NavLink>
+        @if (evt.IsPast)
+        {
+            <span class="badge bg-secondary ms-2">Registration closed</span>
+        }
+        else if (EventService.GetSeatsRemaining(evt.Id) == 0)
+        {
+            <span class="badge bg-danger ms-2">Sold out</span>
+        }
+        else
+        {
+            <NavLink class="btn btn-primary ms-2" href="@($"register/{evt.Id}")">Register for this event</NavLink>
+        }
     </div>
 }
 

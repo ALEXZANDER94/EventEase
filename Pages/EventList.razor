@@ -1,4 +1,5 @@
 @page "/events"
+@implements IDisposable
 @inject EventService EventService
 
 <PageTitle>Events</PageTitle>
@@ -8,22 +9,31 @@
 
 <div class="mb-3">
     <input class="form-control" placeholder="Search by name or location..."
-           @bind="searchText" @bind:event="oninput" />
+           @bind="searchText" @bind:event="oninput" @bind:after="OnSearchChanged" />
 </div>
 
-@if (!FilteredEvents.Any())
+@if (filteredEvents.Count == 0)
 {
     <p class="text-muted">No events match "@searchText".</p>
 }
 else
 {
     <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-4">
-        @foreach (var evt in FilteredEvents)
+        @foreach (var evt in filteredEvents)
         {
+            var seats = EventService.GetSeatsRemaining(evt.Id);
             <div class="col" @key="evt.Id">
                 <EventCard EventName="@evt.Name" EventDate="@evt.Date" EventLocation="@evt.Location">
+                    <p class="small mb-2">
+                        @if (evt.IsPast) { <span class="badge bg-secondary">Event has ended</span> }
+                        else if (seats == 0) { <span class="badge bg-danger">Sold out</span> }
+                        else { <span class="text-muted">@seats of @evt.Capacity seats left</span> }
+                    </p>
                     <NavLink class="btn btn-outline-primary btn-sm" href="@($"events/{evt.Id}")">Details</NavLink>
-                    <NavLink class="btn btn-primary btn-sm ms-2" href="@($"register/{evt.Id}")">Register</NavLink>
+                    @if (!evt.IsPast && seats > 0)
+                    {
+                        <NavLink class="btn btn-primary btn-sm ms-2" href="@($"register/{evt.Id}")">Register</NavLink>
+                    }
                 </EventCard>
             </div>
         }
@@ -32,10 +42,39 @@ else
 
 @code {
     private string searchText = string.Empty;
+    private List<EventItem> filteredEvents = [];
+    private readonly Debouncer searchDebouncer = new(200);
 
-    private IEnumerable<EventItem> FilteredEvents =>
-        EventService.GetEvents().Where(e =>
-            string.IsNullOrWhiteSpace(searchText) ||
-            e.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
-            e.Location.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+    protected override void OnInitialized()
+    {
+        ApplyFilter();
+        EventService.OnChange += HandleDataChanged;
+    }
+
+    // Filter once the user pauses typing, rather than on every keystroke.
+    private Task OnSearchChanged() => searchDebouncer.RunAsync(() => InvokeAsync(() =>
+    {
+        ApplyFilter();
+        StateHasChanged();
+    }));
+
+    private void ApplyFilter()
+    {
+        var term = searchText.Trim();
+        filteredEvents = EventService.GetEvents()
+            .Where(e => term.Length == 0 ||
+                        e.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                        e.Location.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e.IsPast) // upcoming events first
+            .ThenBy(e => e.Date)
+            .ToList();
+    }
+
+    private void HandleDataChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        EventService.OnChange -= HandleDataChanged;
+        searchDebouncer.Dispose();
+    }
 }

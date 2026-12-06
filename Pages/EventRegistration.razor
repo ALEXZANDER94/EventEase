@@ -1,7 +1,9 @@
 @page "/register"
 @page "/register/{EventId:int}"
+@implements IDisposable
 @inject EventService EventService
-@inject NavigationManager Navigation
+@inject UserSessionService SessionService
+@inject ILogger<EventRegistration> Logger
 
 <PageTitle>Register</PageTitle>
 
@@ -20,7 +22,7 @@
 
 @if (submitted && confirmedEvent is not null)
 {
-    <div class="alert alert-success">
+    <div class="alert alert-success" role="status">
         <h5 class="alert-heading">You're registered!</h5>
         <p class="mb-0">
             @confirmation.FullName, we've reserved @confirmation.Attendees
@@ -30,47 +32,91 @@
         </p>
     </div>
     <NavLink class="btn btn-secondary" href="events">Back to events</NavLink>
+    <NavLink class="btn btn-outline-secondary ms-2" href="session">View my registrations</NavLink>
     <button class="btn btn-outline-primary ms-2" @onclick="Reset">Register someone else</button>
 }
 else
 {
+    @if (invalidRouteEvent)
+    {
+        <div class="alert alert-warning" role="alert">
+            The event in the link (ID @EventId) doesn't exist. Please choose an event below.
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(generalError))
+    {
+        <div class="alert alert-danger alert-dismissible" role="alert">
+            @generalError
+            <button type="button" class="btn-close" aria-label="Close" @onclick="() => generalError = null"></button>
+        </div>
+    }
+
     <div class="row g-4">
         <div class="col-lg-7">
-            <EditForm Model="registration" OnValidSubmit="HandleValidSubmit" FormName="registration">
+            <EditForm EditContext="editContext" OnValidSubmit="HandleValidSubmit" FormName="registration">
                 <DataAnnotationsValidator />
-                <ValidationSummary />
+                <ValidationSummary class="text-danger" />
 
                 <div class="mb-3">
-                    <label class="form-label" for="event">Event</label>
+                    <label class="form-label" for="event">Event <span class="text-danger">*</span></label>
                     <InputSelect id="event" class="form-select" @bind-Value="registration.EventId">
                         <option value="0">-- Select an event --</option>
                         @foreach (var e in EventService.GetEvents())
                         {
-                            <option value="@e.Id">@e.Name (@e.Date.ToString("MMM d, yyyy"))</option>
+                            var seats = EventService.GetSeatsRemaining(e.Id);
+                            var closed = e.IsPast || seats == 0;
+                            <option value="@e.Id" disabled="@closed">
+                                @e.Name (@e.Date.ToString("MMM d, yyyy"))
+                                @(e.IsPast ? " - closed" : seats == 0 ? " - sold out" : $" - {seats} seats left")
+                            </option>
                         }
                     </InputSelect>
                     <ValidationMessage For="() => registration.EventId" />
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label" for="fullName">Full Name</label>
-                    <InputText id="fullName" class="form-control" @bind-Value="registration.FullName" />
+                    <label class="form-label" for="fullName">Full Name <span class="text-danger">*</span></label>
+                    <InputText id="fullName" class="form-control" autocomplete="name" @bind-Value="registration.FullName" />
                     <ValidationMessage For="() => registration.FullName" />
                 </div>
 
-                <div class="mb-3">
-                    <label class="form-label" for="email">Email</label>
-                    <InputText id="email" type="email" class="form-control" @bind-Value="registration.Email" />
-                    <ValidationMessage For="() => registration.Email" />
+                <div class="row">
+                    <div class="col-md-7 mb-3">
+                        <label class="form-label" for="email">Email <span class="text-danger">*</span></label>
+                        <InputText id="email" type="email" class="form-control" autocomplete="email" @bind-Value="registration.Email" />
+                        <ValidationMessage For="() => registration.Email" />
+                    </div>
+                    <div class="col-md-5 mb-3">
+                        <label class="form-label" for="phone">Phone <span class="text-muted small">(optional)</span></label>
+                        <InputText id="phone" type="tel" class="form-control" autocomplete="tel" @bind-Value="registration.Phone" />
+                        <ValidationMessage For="() => registration.Phone" />
+                    </div>
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label" for="attendees">Number of Attendees</label>
-                    <InputNumber id="attendees" class="form-control" @bind-Value="registration.Attendees" />
+                    <label class="form-label" for="attendees">Number of Attendees <span class="text-danger">*</span></label>
+                    <InputNumber id="attendees" class="form-control" min="1" max="10" @bind-Value="registration.Attendees" />
                     <ValidationMessage For="() => registration.Attendees" />
                 </div>
 
-                <button type="submit" class="btn btn-primary">Register</button>
+                <div class="form-check mb-3">
+                    <InputCheckbox id="terms" class="form-check-input" @bind-Value="registration.AcceptTerms" />
+                    <label class="form-check-label" for="terms">I agree to the event terms and cancellation policy.</label>
+                    <ValidationMessage For="() => registration.AcceptTerms" />
+                </div>
+
+                <button type="submit" class="btn btn-primary" disabled="@isSubmitting">
+                    @if (isSubmitting)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        <span>Registering...</span>
+                    }
+                    else
+                    {
+                        <span>Register</span>
+                    }
+                </button>
                 <NavLink class="btn btn-link" href="events">Cancel</NavLink>
             </EditForm>
         </div>
@@ -82,6 +128,9 @@ else
                 <EventCard EventName="@SelectedEvent.Name"
                            EventDate="@SelectedEvent.Date"
                            EventLocation="@SelectedEvent.Location">
+                    <p class="small text-muted mb-2">
+                        @EventService.GetSeatsRemaining(SelectedEvent.Id) of @SelectedEvent.Capacity seats remaining
+                    </p>
                     <NavLink class="btn btn-outline-primary btn-sm" href="@($"events/{SelectedEvent.Id}")">View details</NavLink>
                 </EventCard>
             }
@@ -97,31 +146,118 @@ else
     [Parameter] public int? EventId { get; set; }
 
     private Registration registration = new();
+    private EditContext editContext = default!;
+    private ValidationMessageStore businessErrors = default!;
+
     private Registration confirmation = new();
     private EventItem? confirmedEvent;
     private bool submitted;
+    private bool isSubmitting;
+    private bool invalidRouteEvent;
+    private string? generalError;
 
     private EventItem? SelectedEvent => EventService.GetEvent(registration.EventId);
 
+    protected override void OnInitialized() => CreateForm();
+
     protected override void OnParametersSet()
     {
-        if (EventId is int id && EventService.GetEvent(id) is not null)
+        invalidRouteEvent = false;
+        if (EventId is int id)
         {
-            registration.EventId = id;
+            if (EventService.GetEvent(id) is not null)
+                registration.EventId = id;
+            else
+                invalidRouteEvent = true;
         }
     }
 
-    private void HandleValidSubmit()
+    /// <summary>Builds a fresh form, prefilled from the user's session if we know them.</summary>
+    private void CreateForm(int eventId = 0)
     {
-        EventService.Register(registration);
-        confirmation = registration;
-        confirmedEvent = SelectedEvent;
-        submitted = true;
+        if (editContext is not null)
+            editContext.OnFieldChanged -= ClearBusinessErrors;
+
+        registration = new Registration
+        {
+            EventId = eventId,
+            FullName = SessionService.Session.UserName ?? string.Empty,
+            Email = SessionService.Session.Email ?? string.Empty
+        };
+        editContext = new EditContext(registration);
+        businessErrors = new ValidationMessageStore(editContext);
+        editContext.OnFieldChanged += ClearBusinessErrors;
+    }
+
+    // Once the user edits a field, the rule errors from the last submit no longer apply.
+    private void ClearBusinessErrors(object? sender, FieldChangedEventArgs e)
+    {
+        businessErrors.Clear();
+        editContext.NotifyValidationStateChanged();
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (isSubmitting) return; // guard against double submits
+        isSubmitting = true;
+        generalError = null;
+        businessErrors.Clear();
+
+        try
+        {
+            var result = await EventService.RegisterAsync(registration);
+            if (!result.Success)
+            {
+                ShowBusinessError(result);
+                return;
+            }
+
+            await SessionService.SetUserAsync(registration.FullName, registration.Email);
+            await SessionService.AddRegistrationAsync(registration.Id);
+
+            confirmation = registration;
+            confirmedEvent = SelectedEvent;
+            submitted = true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Registration failed for event {EventId}", registration.EventId);
+            generalError = "We couldn't complete your registration due to an unexpected error. Please try again.";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void ShowBusinessError(RegistrationResult result)
+    {
+        var fieldName = result.Field switch
+        {
+            RegistrationErrorField.EventId => nameof(Registration.EventId),
+            RegistrationErrorField.Email => nameof(Registration.Email),
+            RegistrationErrorField.Attendees => nameof(Registration.Attendees),
+            _ => null
+        };
+
+        if (fieldName is null)
+        {
+            generalError = result.Error;
+            return;
+        }
+
+        businessErrors.Add(editContext.Field(fieldName), result.Error!);
+        editContext.NotifyValidationStateChanged();
     }
 
     private void Reset()
     {
-        registration = new Registration { EventId = confirmedEvent?.Id ?? 0 };
+        CreateForm(confirmedEvent?.Id ?? 0);
+        // Keep the event, but clear the person so a different attendee can register.
+        registration.FullName = string.Empty;
+        registration.Email = string.Empty;
         submitted = false;
     }
+
+    public void Dispose() => editContext.OnFieldChanged -= ClearBusinessErrors;
 }
